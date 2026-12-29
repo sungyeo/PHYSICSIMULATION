@@ -1,6 +1,4 @@
 <!DOCTYPE html>
-<script data-goatcounter="https://yeolhwan.goatcounter.com/count"
-        async src="//gc.zgo.at/count.js"></script>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -18,11 +16,13 @@
   .ctrl { margin-bottom: 14px; }
   .ctrl label { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 4px; }
   .ctrl input[type=range] { width: 100%; }
+  .ctrl .num { width: 64px; padding: 2px 4px; font-size: 14px; border: 1px solid #ccd; border-radius: 4px; text-align: right; }
   button { width: 100%; padding: 10px; margin-top: 6px; border: 0; border-radius: 8px; font-size: 15px; cursor: pointer; }
   #launch { background: #2f6fed; color: #fff; }
   #clear { background: #e4e7ec; }
   #results { margin-top: 14px; font-size: 14px; line-height: 1.7; }
   #results b { display: inline-block; width: 120px; font-weight: 600; }
+  #results .sep { margin-top: 10px; padding-top: 8px; border-top: 1px solid #e4e7ec; font-weight: 600; color: #2f6fed; }
   .legend { font-size: 13px; margin-top: 10px; }
   .dot { display: inline-block; width: 12px; height: 3px; vertical-align: middle; margin-right: 6px; }
 </style>
@@ -36,16 +36,16 @@
 
 <main>
   <div id="controls">
-    <div class="ctrl"><label>Launch angle θ <span id="angleVal"></span></label>
-      <input id="angle" type="range" min="5" max="85" step="1" value="45"></div>
-    <div class="ctrl"><label>Launch speed v₀ <span id="speedVal"></span></label>
-      <input id="speed" type="range" min="2" max="30" step="0.5" value="15"></div>
-    <div class="ctrl"><label>Launch height h <span id="heightVal"></span></label>
-      <input id="height" type="range" min="0" max="20" step="0.5" value="0"></div>
-    <div class="ctrl"><label>Gravity g <span id="gravityVal"></span></label>
+    <div class="ctrl"><label>Launch angle θ <span><input id="angleNum" class="num" type="number"> °</span></label>
+      <input id="angle" type="range" min="0" max="90" step="1" value="45"></div>
+    <div class="ctrl"><label>Launch speed v₀ <span><input id="speedNum" class="num" type="number"> m/s</span></label>
+      <input id="speed" type="range" min="1" max="100" step="1" value="15"></div>
+    <div class="ctrl"><label>Launch height h <span><input id="heightNum" class="num" type="number"> m</span></label>
+      <input id="height" type="range" min="0" max="100" step="1" value="0"></div>
+    <div class="ctrl"><label>Gravity g <span><input id="gravityNum" class="num" type="number"> m/s²</span></label>
       <input id="gravity" type="range" min="1.6" max="24.8" step="0.1" value="9.8"></div>
-    <div class="ctrl"><label>Drag constant k <span id="dragVal"></span></label>
-      <input id="drag" type="range" min="0" max="0.1" step="0.005" value="0.02"></div>
+    <div class="ctrl"><label>Drag constant k <span><input id="dragNum" class="num" type="number"> /m</span></label>
+      <input id="drag" type="range" min="0" max="0.1" step="0.001" value="0.02"></div>
     <div class="ctrl"><label><span><input id="showIdeal" type="checkbox" checked> Show no-drag path</span></label></div>
 
     <button id="launch">Launch</button>
@@ -56,6 +56,13 @@
       <div><b>Max height</b><span id="rHeight">–</span></div>
       <div><b>Time of flight</b><span id="rTime">–</span></div>
       <div><b>No-drag range</b><span id="rIdeal">–</span></div>
+      <div class="sep">Initial velocity</div>
+      <div><b>Speed</b><span id="v0">–</span></div>
+      <div><b>vx, vy</b><span id="v0xy">–</span></div>
+      <div class="sep">Final velocity (on landing)</div>
+      <div><b>Speed</b><span id="v1">–</span></div>
+      <div><b>vx, vy</b><span id="v1xy">–</span></div>
+      <div><b>Angle</b><span id="v1a">–</span></div>
     </div>
     <div class="legend">
       <div><span class="dot" style="background:#2f6fed"></span>With drag (simulated)</div>
@@ -78,7 +85,7 @@ function simulate(angleDeg, v0, h, g, k) {
   let x = 0, y = h, vx = v0 * Math.cos(th), vy = v0 * Math.sin(th), t = 0;
   const pts = [{ x, y }];
   let maxY = y;
-  while (y >= 0 && t < 60) {
+  while (y >= 0 && t < 600) {
     const v = Math.hypot(vx, vy);
     const ax = -k * v * vx;
     const ay = -g - k * v * vy;
@@ -91,7 +98,7 @@ function simulate(angleDeg, v0, h, g, k) {
     if (Math.round(t / DT) % 10 === 0) pts.push({ x, y }); // keep every 10th point for drawing
   }
   pts.push({ x, y: 0 });
-  return { pts, range: x, maxY, time: t };
+  return { pts, range: x, maxY, time: t, vx, vy };
 }
 
 // Exact answer with no drag, used to check the simulation (set k = 0: both must agree).
@@ -103,15 +110,21 @@ function idealRange(angleDeg, v0, h, g) {
 }
 
 // ---------- 2. Inputs ----------
+// Each value has a slider and a number box. They stay in sync:
+// drag the slider and the box updates; type in the box and the slider moves.
+// You can type numbers outside the slider's range too.
 const ids = ['angle', 'speed', 'height', 'gravity', 'drag'];
-const units = { angle: '°', speed: ' m/s', height: ' m', gravity: ' m/s²', drag: ' /m' };
-const val = id => parseFloat(document.getElementById(id).value);
+const val = id => parseFloat(document.getElementById(id + 'Num').value) || 0;
 
-function updateLabels() {
-  for (const id of ids) document.getElementById(id + 'Val').textContent = val(id) + units[id];
+for (const id of ids) {
+  const slider = document.getElementById(id);
+  const box = document.getElementById(id + 'Num');
+  box.step = slider.step;
+  box.value = slider.value;
+  slider.addEventListener('input', () => { box.value = slider.value; });
+  box.addEventListener('input', () => { slider.value = box.value; });
+  box.addEventListener('keydown', e => { if (e.key === 'Enter') launch(); });
 }
-ids.forEach(id => document.getElementById(id).addEventListener('input', updateLabels));
-updateLabels();
 
 // ---------- 3. Drawing (p5.js) ----------
 let shots = [];      // finished trajectories
@@ -144,7 +157,17 @@ function launch() {
   document.getElementById('rRange').textContent = current.range.toFixed(2) + ' m';
   document.getElementById('rHeight').textContent = current.maxY.toFixed(2) + ' m';
   document.getElementById('rTime').textContent = current.time.toFixed(2) + ' s';
-  document.getElementById('rIdeal').textContent = idealRange(a, v, h, g).toFixed(2) + ' m';
+  document.getElementById('rIdeal').textContent = g > 0 ? idealRange(a, v, h, g).toFixed(2) + ' m' : '–';
+
+  // Initial and final velocity
+  const th = a * Math.PI / 180;
+  document.getElementById('v0').textContent = v.toFixed(2) + ' m/s at ' + a + '°';
+  document.getElementById('v0xy').textContent = (v * Math.cos(th)).toFixed(2) + ', ' + (v * Math.sin(th)).toFixed(2) + ' m/s';
+  const vEnd = Math.hypot(current.vx, current.vy);
+  const angEnd = Math.atan2(-current.vy, current.vx) * 180 / Math.PI;
+  document.getElementById('v1').textContent = vEnd.toFixed(2) + ' m/s';
+  document.getElementById('v1xy').textContent = current.vx.toFixed(2) + ', ' + current.vy.toFixed(2) + ' m/s';
+  document.getElementById('v1a').textContent = angEnd.toFixed(1) + '° below horizontal';
 }
 
 document.getElementById('launch').addEventListener('click', launch);
@@ -169,7 +192,7 @@ function drawAxes() {
   line(50, sy(0), 50, 20);            // height axis
   noStroke(); fill(110); textSize(12);
   // tick every 1, 2, 5, 10 ... metres depending on zoom
-  const step = [1, 2, 5, 10, 20, 50].find(s => s * scale > 50) || 100;
+  const step = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find(s => s * scale > 50) || 2000;
   for (let m = 0; sx(m) < width - 20; m += step) { text(m, sx(m) - 4, sy(0) + 16); }
   for (let m = step; sy(m) > 20; m += step) { text(m, 24, sy(m) + 4); }
   text('x (m)', width - 50, sy(0) + 30);
@@ -194,5 +217,7 @@ function draw() {
   }
 }
 </script>
+<script data-goatcounter="https://yeolhwan.goatcounter.com/count"
+        async src="//gc.zgo.at/count.js"></script>
 </body>
 </html>

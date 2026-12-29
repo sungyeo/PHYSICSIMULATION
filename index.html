@@ -1,0 +1,196 @@
+index.html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Projectile Motion Simulator</title>
+<script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+<style>
+  body { margin: 0; font-family: system-ui, sans-serif; background: #f4f5f7; color: #222; }
+  header { padding: 14px 20px; background: #1f2a44; color: #fff; }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 4px 0 0; font-size: 13px; opacity: .8; }
+  main { display: flex; flex-wrap: wrap; gap: 16px; padding: 16px; }
+  #controls { flex: 0 0 260px; background: #fff; border-radius: 10px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+  #canvas-holder { flex: 1 1 600px; min-width: 0; }
+  .ctrl { margin-bottom: 14px; }
+  .ctrl label { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 4px; }
+  .ctrl input[type=range] { width: 100%; }
+  button { width: 100%; padding: 10px; margin-top: 6px; border: 0; border-radius: 8px; font-size: 15px; cursor: pointer; }
+  #launch { background: #2f6fed; color: #fff; }
+  #clear { background: #e4e7ec; }
+  #results { margin-top: 14px; font-size: 14px; line-height: 1.7; }
+  #results b { display: inline-block; width: 120px; font-weight: 600; }
+  .legend { font-size: 13px; margin-top: 10px; }
+  .dot { display: inline-block; width: 12px; height: 3px; vertical-align: middle; margin-right: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Projectile Motion Simulator</h1>
+  <p>IB Physics · Topic A.1 Kinematics · change the values, press Launch</p>
+</header>
+
+<main>
+  <div id="controls">
+    <div class="ctrl"><label>Launch angle θ <span id="angleVal"></span></label>
+      <input id="angle" type="range" min="5" max="85" step="1" value="45"></div>
+    <div class="ctrl"><label>Launch speed v₀ <span id="speedVal"></span></label>
+      <input id="speed" type="range" min="2" max="30" step="0.5" value="15"></div>
+    <div class="ctrl"><label>Launch height h <span id="heightVal"></span></label>
+      <input id="height" type="range" min="0" max="20" step="0.5" value="0"></div>
+    <div class="ctrl"><label>Gravity g <span id="gravityVal"></span></label>
+      <input id="gravity" type="range" min="1.6" max="24.8" step="0.1" value="9.8"></div>
+    <div class="ctrl"><label>Drag constant k <span id="dragVal"></span></label>
+      <input id="drag" type="range" min="0" max="0.1" step="0.005" value="0.02"></div>
+    <div class="ctrl"><label><span><input id="showIdeal" type="checkbox" checked> Show no-drag path</span></label></div>
+
+    <button id="launch">Launch</button>
+    <button id="clear">Clear paths</button>
+
+    <div id="results">
+      <div><b>Range</b><span id="rRange">–</span></div>
+      <div><b>Max height</b><span id="rHeight">–</span></div>
+      <div><b>Time of flight</b><span id="rTime">–</span></div>
+      <div><b>No-drag range</b><span id="rIdeal">–</span></div>
+    </div>
+    <div class="legend">
+      <div><span class="dot" style="background:#2f6fed"></span>With drag (simulated)</div>
+      <div><span class="dot" style="background:#999"></span>No drag (formula)</div>
+    </div>
+  </div>
+  <div id="canvas-holder"></div>
+</main>
+
+<script>
+// ---------- 1. Physics ----------
+// Equations of motion with quadratic drag (acceleration = -k|v|v):
+//   ax = -k * v * vx
+//   ay = -g - k * v * vy
+// Solved step by step with the Euler method (small time step dt).
+const DT = 0.001; // time step in seconds
+
+function simulate(angleDeg, v0, h, g, k) {
+  const th = angleDeg * Math.PI / 180;
+  let x = 0, y = h, vx = v0 * Math.cos(th), vy = v0 * Math.sin(th), t = 0;
+  const pts = [{ x, y }];
+  let maxY = y;
+  while (y >= 0 && t < 60) {
+    const v = Math.hypot(vx, vy);
+    const ax = -k * v * vx;
+    const ay = -g - k * v * vy;
+    vx += ax * DT;
+    vy += ay * DT;
+    x += vx * DT;
+    y += vy * DT;
+    t += DT;
+    if (y > maxY) maxY = y;
+    if (Math.round(t / DT) % 10 === 0) pts.push({ x, y }); // keep every 10th point for drawing
+  }
+  pts.push({ x, y: 0 });
+  return { pts, range: x, maxY, time: t };
+}
+
+// Exact answer with no drag, used to check the simulation (set k = 0: both must agree).
+function idealRange(angleDeg, v0, h, g) {
+  const th = angleDeg * Math.PI / 180;
+  const vx = v0 * Math.cos(th), vy = v0 * Math.sin(th);
+  const tFlight = (vy + Math.sqrt(vy * vy + 2 * g * h)) / g;
+  return vx * tFlight;
+}
+
+// ---------- 2. Inputs ----------
+const ids = ['angle', 'speed', 'height', 'gravity', 'drag'];
+const units = { angle: '°', speed: ' m/s', height: ' m', gravity: ' m/s²', drag: ' /m' };
+const val = id => parseFloat(document.getElementById(id).value);
+
+function updateLabels() {
+  for (const id of ids) document.getElementById(id + 'Val').textContent = val(id) + units[id];
+}
+ids.forEach(id => document.getElementById(id).addEventListener('input', updateLabels));
+updateLabels();
+
+// ---------- 3. Drawing (p5.js) ----------
+let shots = [];      // finished trajectories
+let current = null;  // trajectory being animated
+let shown = 0;       // how many points of it are drawn so far
+let idealPath = null;
+let scale = 20;      // pixels per metre, set automatically
+
+function setup() {
+  const holder = document.getElementById('canvas-holder');
+  const c = createCanvas(holder.clientWidth, 480);
+  c.parent(holder);
+}
+
+function windowResized() {
+  resizeCanvas(document.getElementById('canvas-holder').clientWidth, 480);
+}
+
+function launch() {
+  const a = val('angle'), v = val('speed'), h = val('height'), g = val('gravity'), k = val('drag');
+  current = simulate(a, v, h, g, k);
+  idealPath = simulate(a, v, h, g, 0);
+  shown = 0;
+
+  // Fit the larger of the two paths on screen.
+  const maxX = Math.max(idealPath.range, current.range, 1);
+  const maxH = Math.max(idealPath.maxY, current.maxY, 1);
+  scale = Math.min((width - 80) / maxX, (height - 80) / maxH);
+
+  document.getElementById('rRange').textContent = current.range.toFixed(2) + ' m';
+  document.getElementById('rHeight').textContent = current.maxY.toFixed(2) + ' m';
+  document.getElementById('rTime').textContent = current.time.toFixed(2) + ' s';
+  document.getElementById('rIdeal').textContent = idealRange(a, v, h, g).toFixed(2) + ' m';
+}
+
+document.getElementById('launch').addEventListener('click', launch);
+document.getElementById('clear').addEventListener('click', () => { shots = []; current = null; idealPath = null; });
+
+// Convert metres to screen pixels (origin bottom-left).
+const sx = x => 50 + x * scale;
+const sy = y => height - 40 - y * scale;
+
+function drawPath(pts, n, col, dashed) {
+  stroke(col); strokeWeight(2.5); noFill();
+  drawingContext.setLineDash(dashed ? [6, 6] : []);
+  beginShape();
+  for (let i = 0; i < n; i++) vertex(sx(pts[i].x), sy(pts[i].y));
+  endShape();
+  drawingContext.setLineDash([]);
+}
+
+function drawAxes() {
+  stroke(180); strokeWeight(1);
+  line(50, sy(0), width - 20, sy(0)); // ground
+  line(50, sy(0), 50, 20);            // height axis
+  noStroke(); fill(110); textSize(12);
+  // tick every 1, 2, 5, 10 ... metres depending on zoom
+  const step = [1, 2, 5, 10, 20, 50].find(s => s * scale > 50) || 100;
+  for (let m = 0; sx(m) < width - 20; m += step) { text(m, sx(m) - 4, sy(0) + 16); }
+  for (let m = step; sy(m) > 20; m += step) { text(m, 24, sy(m) + 4); }
+  text('x (m)', width - 50, sy(0) + 30);
+  text('y (m)', 10, 14);
+}
+
+function draw() {
+  background(255);
+  drawAxes();
+
+  if (idealPath && document.getElementById('showIdeal').checked) {
+    drawPath(idealPath.pts, idealPath.pts.length, color(150), true);
+  }
+  for (const s of shots) drawPath(s.pts, s.pts.length, color(47, 111, 237, 90), false);
+
+  if (current) {
+    shown = Math.min(shown + 8, current.pts.length); // animation speed
+    drawPath(current.pts, shown, color(47, 111, 237), false);
+    const p = current.pts[shown - 1];
+    noStroke(); fill(240, 120, 30); circle(sx(p.x), sy(p.y), 14); // the ball
+    if (shown === current.pts.length) { shots.push(current); current = null; }
+  }
+}
+</script>
+</body>
+</html>

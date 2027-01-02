@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Collisions and Momentum Simulator</title>
+<script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+<style>
+  body { margin: 0; font-family: system-ui, sans-serif; background: #f4f5f7; color: #222; }
+  header { padding: 14px 20px; background: #1f2a44; color: #fff; }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 4px 0 0; font-size: 13px; opacity: .8; }
+  main { display: flex; flex-wrap: wrap; gap: 16px; padding: 16px; }
+  #controls { flex: 0 0 280px; background: #fff; border-radius: 10px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+  #right { flex: 1 1 600px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+  #canvas-holder { background: #fff; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.1); overflow: hidden; }
+  .group { font-weight: 600; margin: 4px 0 8px; }
+  .blue { color: #2f6fed; } .orange { color: #e8590c; }
+  .ctrl { margin-bottom: 12px; }
+  .ctrl label { display: flex; justify-content: space-between; align-items: center; font-size: 14px; margin-bottom: 4px; }
+  .ctrl input[type=range] { width: 100%; }
+  .ctrl .num { width: 64px; padding: 2px 4px; font-size: 14px; border: 1px solid #ccd; border-radius: 4px; text-align: right; }
+  hr { border: 0; border-top: 1px solid #e4e7ec; margin: 14px 0; }
+  button { width: 100%; padding: 10px; margin-top: 6px; border: 0; border-radius: 8px; font-size: 15px; cursor: pointer; }
+  #start { background: #2f6fed; color: #fff; }
+  #reset { background: #e4e7ec; }
+  .presets { display: flex; gap: 6px; margin-top: 8px; }
+  .presets button { font-size: 12px; padding: 7px 4px; background: #eef2fb; }
+  #results { background: #fff; border-radius: 10px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.1); font-size: 14px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 6px 8px; text-align: right; border-bottom: 1px solid #eef0f3; }
+  th:first-child, td:first-child { text-align: left; }
+  th { font-weight: 600; color: #555; }
+  .note { margin-top: 10px; color: #555; line-height: 1.5; }
+</style>
+</head>
+<body>
+<header>
+  <a href="index.html#A" style="color:#fff;font-size:13px;">← Back to Topic A</a>
+  <h1>Collisions and Momentum Simulator</h1>
+  <p>IB Physics · Topic A.2 Forces and momentum · set the two carts, press Start</p>
+</header>
+
+<main>
+  <div id="controls">
+    <div class="group blue">Cart 1 (blue)</div>
+    <div class="ctrl"><label>Mass m₁ <span><input id="m1Num" class="num" type="number"> kg</span></label>
+      <input id="m1" type="range" min="0.5" max="10" step="0.5" value="2"></div>
+    <div class="ctrl"><label>Velocity u₁ <span><input id="u1Num" class="num" type="number"> m/s</span></label>
+      <input id="u1" type="range" min="-10" max="10" step="0.5" value="4"></div>
+
+    <div class="group orange">Cart 2 (orange)</div>
+    <div class="ctrl"><label>Mass m₂ <span><input id="m2Num" class="num" type="number"> kg</span></label>
+      <input id="m2" type="range" min="0.5" max="10" step="0.5" value="1"></div>
+    <div class="ctrl"><label>Velocity u₂ <span><input id="u2Num" class="num" type="number"> m/s</span></label>
+      <input id="u2" type="range" min="-10" max="10" step="0.5" value="-2"></div>
+
+    <hr>
+    <div class="ctrl"><label>Elasticity e <span><input id="eNum" class="num" type="number"></span></label>
+      <input id="e" type="range" min="0" max="1" step="0.05" value="1"></div>
+    <div class="ctrl"><label>Collision time Δt <span><input id="dtNum" class="num" type="number"> s</span></label>
+      <input id="dt" type="range" min="0.01" max="0.5" step="0.01" value="0.1"></div>
+
+    <div class="presets">
+      <button data-e="1">Elastic</button>
+      <button data-e="0.5">Partly</button>
+      <button data-e="0">Stick together</button>
+    </div>
+    <button id="start">Start</button>
+    <button id="reset">Reset</button>
+  </div>
+
+  <div id="right">
+    <div id="canvas-holder"></div>
+    <div id="results">
+      <table>
+        <tr><th></th><th>Before</th><th>After</th></tr>
+        <tr><td class="blue">v₁ (m/s)</td><td id="v1b">–</td><td id="v1a">–</td></tr>
+        <tr><td class="orange">v₂ (m/s)</td><td id="v2b">–</td><td id="v2a">–</td></tr>
+        <tr><td>Total momentum (kg·m/s)</td><td id="pb">–</td><td id="pa">–</td></tr>
+        <tr><td>Total kinetic energy (J)</td><td id="kb">–</td><td id="ka">–</td></tr>
+      </table>
+      <div class="note" id="note"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+// ---------- 1. Physics ----------
+// Momentum is conserved in every collision:   m1*u1 + m2*u2 = m1*v1 + m2*v2
+// The elasticity e (coefficient of restitution) says how "bouncy" it is:
+//   e = (v2 - v1) / (u1 - u2)      e = 1 elastic, e = 0 the carts stick together
+// Solving these two equations together gives the velocities after the collision.
+function collide(m1, u1, m2, u2, e) {
+  const p = m1 * u1 + m2 * u2;
+  const v1 = (p - m2 * e * (u1 - u2)) / (m1 + m2);
+  const v2 = (p + m1 * e * (u1 - u2)) / (m1 + m2);
+  return { v1, v2 };
+}
+
+// ---------- 2. Inputs (slider + number box, kept in sync) ----------
+const ids = ['m1', 'u1', 'm2', 'u2', 'e', 'dt'];
+const val = id => parseFloat(document.getElementById(id + 'Num').value) || 0;
+
+for (const id of ids) {
+  const slider = document.getElementById(id);
+  const box = document.getElementById(id + 'Num');
+  box.step = slider.step;
+  box.value = slider.value;
+  slider.addEventListener('input', () => { box.value = slider.value; reset(); });
+  box.addEventListener('input', () => { slider.value = box.value; reset(); });
+  box.addEventListener('keydown', e => { if (e.key === 'Enter') start(); });
+}
+document.querySelectorAll('.presets button').forEach(b => b.addEventListener('click', () => {
+  document.getElementById('e').value = b.dataset.e;
+  document.getElementById('eNum').value = b.dataset.e;
+  reset();
+}));
+
+// ---------- 3. Simulation state ----------
+// Positions are in metres on a 20 m track. Cart size grows with mass.
+let carts, running = false, collided = false, result = null;
+const TRACK = 20;
+const size = m => 1.0 + 0.45 * Math.sqrt(m);          // cart width in metres
+
+function reset() {
+  running = false; collided = false; result = null;
+  carts = [
+    { m: val('m1'), v: val('u1'), x: 5 },
+    { m: val('m2'), v: val('u2'), x: 15 }
+  ];
+  showResults();
+}
+
+function start() {
+  reset();
+  // Check the carts will actually meet
+  if (carts[0].v - carts[1].v <= 0) {
+    document.getElementById('note').innerHTML =
+      '⚠️ The carts never meet: cart 1 must move faster to the right than cart 2. Make u₁ bigger or u₂ smaller.';
+    return;
+  }
+  running = true;
+  document.getElementById('note').textContent = 'Running…';
+}
+document.getElementById('start').addEventListener('click', start);
+document.getElementById('reset').addEventListener('click', reset);
+
+function showResults() {
+  const m1 = val('m1'), u1 = val('u1'), m2 = val('m2'), u2 = val('u2'), e = val('e'), dt = val('dt');
+  const f = x => x.toFixed(2);
+  const pB = m1 * u1 + m2 * u2, kB = 0.5 * m1 * u1 * u1 + 0.5 * m2 * u2 * u2;
+  document.getElementById('v1b').textContent = f(u1);
+  document.getElementById('v2b').textContent = f(u2);
+  document.getElementById('pb').textContent = f(pB);
+  document.getElementById('kb').textContent = f(kB);
+
+  const cells = ['v1a', 'v2a', 'pa', 'ka'];
+  if (!result) {
+    cells.forEach(c => document.getElementById(c).textContent = '–');
+    document.getElementById('note').textContent = 'Press Start to run the collision.';
+    return;
+  }
+  const { v1, v2 } = result;
+  const pA = m1 * v1 + m2 * v2, kA = 0.5 * m1 * v1 * v1 + 0.5 * m2 * v2 * v2;
+  document.getElementById('v1a').textContent = f(v1);
+  document.getElementById('v2a').textContent = f(v2);
+  document.getElementById('pa').textContent = f(pA);
+  document.getElementById('ka').textContent = f(kA);
+
+  // Impulse on cart 2 = change in its momentum; average force = impulse / collision time
+  const J = m2 * (v2 - u2);
+  const lost = kB > 0 ? (kB - kA) / kB * 100 : 0;
+  document.getElementById('note').innerHTML =
+    `Momentum before = after ✓ (${f(pB)} kg·m/s)<br>` +
+    `Kinetic energy lost: <b>${f(kB - kA)} J</b> (${lost.toFixed(1)}%) — turned into heat and sound<br>` +
+    `Impulse on cart 2: J = m₂Δv = <b>${f(J)} N·s</b> (cart 1 gets ${f(-J)} N·s, Newton's third law)<br>` +
+    `Average force during the collision: F = J / Δt = <b>${f(J / dt)} N</b>`;
+}
+
+// ---------- 4. Drawing (p5.js) ----------
+let scale;
+const X = m => 30 + m * scale;                       // metres -> pixels
+function setup() {
+  const holder = document.getElementById('canvas-holder');
+  createCanvas(holder.clientWidth, 260).parent(holder);
+  scale = (width - 60) / TRACK;
+  reset();
+}
+function windowResized() {
+  resizeCanvas(document.getElementById('canvas-holder').clientWidth, 260);
+  scale = (width - 60) / TRACK;
+}
+
+function drawCart(c, col, label) {
+  const w = size(c.m) * scale, h = 26 + 8 * Math.sqrt(c.m);
+  const ground = 180, left = X(c.x) - w / 2;
+  noStroke(); fill(col);
+  rect(left, ground - h - 10, w, h, 6);
+  fill(60); circle(left + w * 0.25, ground - 6, 14); circle(left + w * 0.75, ground - 6, 14);
+  fill(255); textAlign(CENTER, CENTER); textSize(13);
+  text(c.m + ' kg', X(c.x), ground - h / 2 - 10);
+  // velocity arrow: length shows speed, direction shows sign
+  if (Math.abs(c.v) > 0.01) {
+    const len = c.v * 12, y = ground - h - 26, x0 = X(c.x);
+    stroke(col); strokeWeight(3);
+    line(x0, y, x0 + len, y);
+    const dir = Math.sign(len);
+    line(x0 + len, y, x0 + len - 8 * dir, y - 5);
+    line(x0 + len, y, x0 + len - 8 * dir, y + 5);
+    noStroke(); fill(col); textSize(12);
+    text(c.v.toFixed(2) + ' m/s', x0 + len / 2, y - 14);
+  }
+}
+
+function draw() {
+  background(255);
+  // track with metre marks
+  stroke(200); strokeWeight(2); line(X(0), 180, X(TRACK), 180);
+  noStroke(); fill(150); textSize(11); textAlign(CENTER, TOP);
+  for (let m = 0; m <= TRACK; m += 2) text(m + ' m', X(m), 188);
+
+  if (running) {
+    const step = 1 / 60;                               // time per frame (s)
+    for (const c of carts) c.x += c.v * step;
+    const gap = carts[1].x - carts[0].x - (size(carts[0].m) + size(carts[1].m)) / 2;
+    if (!collided && gap <= 0) {                        // the carts touch: collide!
+      result = collide(carts[0].m, carts[0].v, carts[1].m, carts[1].v, val('e'));
+      carts[0].v = result.v1; carts[1].v = result.v2;
+      collided = true;
+      showResults();
+    }
+    if (carts.every(c => c.x < -3 || c.x > TRACK + 3)) running = false;
+  }
+  if (carts) {
+    drawCart(carts[0], color(47, 111, 237), 'Cart 1');
+    drawCart(carts[1], color(232, 89, 12), 'Cart 2');
+  }
+  // total momentum, always the same
+  if (carts) {
+    const p = carts[0].m * carts[0].v + carts[1].m * carts[1].v;
+    noStroke(); fill(80); textAlign(LEFT, TOP); textSize(13);
+    text('Total momentum: ' + p.toFixed(2) + ' kg·m/s', 12, 12);
+  }
+}
+</script>
+<script data-goatcounter="https://yeolhwan.goatcounter.com/count"
+        async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>
